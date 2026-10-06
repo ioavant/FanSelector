@@ -100,6 +100,13 @@ namespace FanSelector.Core
                     FamilyInstance instance = doc.Create.NewFamilyInstance(
                         target, symbol, level, StructuralType.NonStructural);
 
+                    // Where it actually landed is measured, not assumed. How
+                    // NewFamilyInstance treats the point depends on how the
+                    // family was authored - a work-plane-based family, or one
+                    // with its own elevation parameter, can come out well above
+                    // the point that was clicked, which is no use to anyone.
+                    string placeNote = PinTo(doc, instance, target, "placing it");
+
                     string writeNote = WriteFigures(instance, mapping, candidate);
 
                     // Before the stub: attenuators lengthen the fan, and a stub
@@ -112,11 +119,20 @@ namespace FanSelector.Core
                         ? DuctStub.Build(doc, instance, mapping, settings, requestedAirFlow)
                         : null;
 
+                    // And once more at the end, after a regeneration. Two things
+                    // can still have moved it: a family that applies its own
+                    // elevation when it regenerates, and the stub, which
+                    // connects a duct to the fan — transforming anything in a
+                    // connected network moves the whole network with it.
+                    doc.Regenerate();
+                    placeNote = Join(placeNote, PinTo(doc, instance, target,
+                                                      addStub ? "growing the stub" : "regenerating"));
+
                     transaction.Commit();
                     return new PlacementResult
                     {
                         Placed = true,
-                        Message = Join(Join(Join(typeNote, writeNote), silencerNote), stubNote)
+                        Message = Join(Join(Join(Join(typeNote, writeNote), silencerNote), stubNote), placeNote)
                     };
                 }
                 catch (Exception exception)
@@ -125,6 +141,50 @@ namespace FanSelector.Core
                     return PlacementResult.Fail("The fan could not be placed: " + exception.Message);
                 }
             }
+        }
+
+        /// <summary>
+        /// Move the fan to the point the user clicked, if it is not already
+        /// there. Returns a note when the correction was big enough to be worth
+        /// mentioning, so a family that fights its placement is visible rather
+        /// than quietly compensated for every time.
+        /// </summary>
+        /// <param name="after">What had just happened, for that note.</param>
+        private static string PinTo(Document doc, FamilyInstance instance, XYZ target, string after)
+        {
+            // Feet. Below this nothing is wrong: it is the rounding of a
+            // transform, not a displacement.
+            const double Negligible = 1e-4;          // ≈ 0.03 mm
+            const double WorthSaying = 1.0 / 25.4;   // 1 mm
+
+            LocationPoint location = instance == null ? null : instance.Location as LocationPoint;
+            if (location == null || location.Point == null) return null;
+
+            XYZ delta = target - location.Point;
+            double distance = delta.GetLength();
+            if (distance < Negligible) return null;
+
+            try
+            {
+                ElementTransformUtils.MoveElement(doc, instance.Id, delta);
+            }
+            catch (Exception exception)
+            {
+                return "The fan was placed " + Length(doc, distance) + " from the point that was clicked, "
+                     + "and could not be moved back: " + exception.Message;
+            }
+
+            if (distance < WorthSaying) return null;
+
+            return "Revit put the fan " + Length(doc, distance) + " away from the point that was clicked "
+                 + "when " + after + "; it was moved back onto the point.";
+        }
+
+        /// <summary>A length in the project's own units, for a message.</summary>
+        private static string Length(Document doc, double feet)
+        {
+            try { return RevitUnits.Format(doc.GetUnits(), SpecTypeId.Length, feet); }
+            catch { return feet.ToString("0.###") + " ft"; }
         }
 
         /// <summary>
