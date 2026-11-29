@@ -1,4 +1,4 @@
-# Fan Selector — Autodesk App Store listing (Vixeldorf build, v2.1.0)
+# Fan Selector — Autodesk App Store listing (Vixeldorf build, v2.2.0)
 
 Derived from `product-facts.md`, which is the source of truth for every product
 fact here and on the website. When something changes, change it there first and
@@ -19,23 +19,23 @@ No separate database to maintain, no proprietary family to adopt: the catalogue 
 HOW IT WORKS
 A fan catalogue is the .csv beside a .rfa: one line per duty point, columns for air flow, pressure, motor power, speed. A line's designation ("710/9/30/5Z") is not a Revit type — the family holds one type per physical size ("710"), and several duty points share it. Fan Selector reads the catalogue, resolves each line to its type, and puts the figures on the placed fan.
 
-Setting up a family takes one pass through Options and has two halves. First, which column carries which figure: each gets a dropdown of the catalogue's columns, filtered to those whose declared unit fits, with the likely match pre-selected. Second — optional — which family parameter each figure is written onto when a fan is placed. That second half is what makes it work with real fan families, which declare air flow and pressure as instance parameters holding nothing until something fills them.
+Setting up a family takes one pass through Options and has two halves. First, which column carries which figure: each gets a dropdown of the catalogue's columns, filtered to those whose declared unit fits, with the likely match pre-selected. Second — optional — which family parameter each figure is written onto when a fan is placed. That second half is what makes it work with real fan families, whose air flow and pressure are instance parameters holding nothing until something fills them.
 
 KEY FEATURES
-- Searches the WHOLE catalogue — two hundred duty points, not the handful of sizes in the model. A type the project has is used as it stands; a missing one comes from the family file.
+- Searches the WHOLE catalogue — every duty point in the file, not the handful of sizes in the model. A type the project has is used as it stands; a missing one comes from the family file.
 - Works with any Mechanical Equipment fan family with a catalogue.
-- Two-part mapping per family — read from a catalogue column, write onto a family parameter — with unit-aware dropdowns and automatic guessing, so a new family usually means confirming what was proposed.
+- Two-part mapping per family — read from a catalogue column, write onto a family parameter — with unit-aware dropdowns and guessing, so a new family usually means confirming what was proposed.
 - Six figures: air flow, pressure, motor power, speed, efficiency / specific fan power, sound power. The first two drive the search; the rest are shown so you can judge the choice.
 - Any number of extra columns: frame size, weight, order code, whatever the file has.
 - Ranking, not just filtering. Sort by closeness to the duty, by lowest specific fan power, by quietest, or by lowest motor power.
-- Units come from the catalogue's own header and are shown in the project's units: a file in CFM and inches of water works as well as one in m³/h and Pa. An unrecognised unit is reported, not assumed.
+- Units come from the catalogue's own header, shown in the project's units: CFM and inches of water work as well as m³/h and Pa. An unrecognised unit is reported, not assumed.
 - Adjustable tolerance on both figures, with a default set once.
 - Places the matching type on the correct level, at the point you click.
+- Or gives that type to fans already in the model: select them and press "Set selected" — nothing is moved.
 - A photograph of the fan beside the results — axial, centrifugal or in-line, picked from the family's name, with a general one for anything else. All four ship inside the add-in.
-- Optional duct stub: placing the fan also grows a short round duct off one connector, at that connector's own diameter, and caps it with an air terminal carrying the air flow you searched for — so the fan arrives with a real connected duty. Pick the duct system type beside the tick box, or let it follow the fan's connector.
+- Optional duct stub: placing the fan also grows a short round duct off one connector, at that connector's own diameter, capped by an air terminal carrying the air flow you searched for — so the fan arrives with a real connected duty. Pick the duct system beside the tick box, or let it follow the connector.
 - Optional inlet and outlet attenuators, in duct diameters, for a family that builds them itself. The control appears only for a family that declares them, so it stays out of the way of every other one.
 - When a catalogue has nothing suitable to map, the dialog says why instead of showing an empty list, and "Copy details" puts its columns and the family's parameters on the clipboard.
-- The mapping is stored once per machine, shared by every Revit version and project.
 - Three example fan families with catalogues are installed with it.
 
 WHO IT'S FOR
@@ -44,9 +44,9 @@ MEP engineers and HVAC modellers who select fans in Revit and are tired of doing
 Supported on Revit 2022 through 2027; pick your versions during setup.
 
 ## App Version
-**Version Number:** 2.1.0
+**Version Number:** 2.2.0
 
-**Version Description:** 2.1.0 adds Revit 2027 and ships a separate .NET 8 build for Revit 2025 and later, matching the runtime those releases use; fans are also hosted on the level of the view the insertion point was picked in. 2.0.1 gave the add-in its own ribbon icon. Everything below arrived in 2.0.0. Fan selection now works with any fan family and its type catalogue, through a mapping you set up in the new Options dialog — the previous version understood only its own bundled families and their fixed parameter names. The search covers every type in the catalogue rather than only the ones already loaded, and inserting a match the project lacks loads the family so Revit applies the catalogue. Adds efficiency / specific fan power and sound power to the figures shown, unlimited user-chosen extra columns, and ranking by closeness, SFP, noise or motor power. A fan can now be placed with a duct stub capped by an air terminal carrying the selected air flow, and — for a family that builds them — inlet and outlet attenuators measured in duct diameters. Rebuilt interface, and placement now hosts the fan on the correct level instead of a fixed height.
+**Version Description:** 2.2.0 gives a chosen type to fans already in the model, from the same result list and without placing anything. It also settles the optional duct stub: the fan is in its final position before the stub is grown, a fan corrected afterwards carries its stub and closer with it, and the stub is built at the fan connector’s own diameter rather than the nearest size in the project’s duct size list — so the closer matches the fan instead of sitting behind a reducer. 2.1.0 adds Revit 2027 and ships a separate .NET 8 build for Revit 2025 and later, matching the runtime those releases use; fans are also hosted on the level of the view the insertion point was picked in. 2.0.1 gave the add-in its own ribbon icon. Everything below arrived in 2.0.0. Fan selection now works with any fan family and its type catalogue, through a mapping you set up in the new Options dialog — the previous version understood only its own bundled families and their fixed parameter names. The search covers every type in the catalogue rather than only the ones already loaded, and inserting a match the project lacks loads the family so Revit applies the catalogue. Adds efficiency / specific fan power and sound power to the figures shown, unlimited user-chosen extra columns, and ranking by closeness, SFP, noise or motor power. A fan can now be placed with a duct stub capped by an air terminal carrying the selected air flow, and — for a family that builds them — inlet and outlet attenuators measured in duct diameters. Rebuilt interface, and placement now hosts the fan on the correct level instead of a fixed height.
 
 ## General Usage Instructions
 1. Click Fan Selector on the Vixeldorf ribbon tab. On the very first run it opens Options by itself, because no family is set up yet; after that, Options is a button at the bottom of the window.
@@ -57,6 +57,7 @@ Supported on Revit 2022 through 2027; pick your versions during setup.
 6. Back in the window: choose the family, enter the air flow and pressure you need — in the project's own units, shown beside each box — set the tolerance, and press Search. The matching types are listed with their figures, how far each is off the requested duty, and whether it is in the model yet. Change "Sort by" to order them by efficiency, noise or motor power instead of by closeness.
 7. Select a row. If you want the fan connected, tick "With duct stub and closer" and choose the duct system type beside it. For a family that builds attenuators, set their length in duct diameters — 0, 1 or 2 — for the inlet and the outlet.
 8. Click Insert fan (or double-click the row), then click the point in the view where the fan goes. If the type is not in the model yet the family is loaded from its file first, then the type is placed with the mapped figures written onto it.
+9. To change fans that are already in the model instead, press "Set selected" with the row chosen. Fans of that family selected in Revit are given the type, the figures and the attenuators; with nothing selected you are asked to pick them. Nothing is moved and no stub is added.
 
 ## Installation/Uninstallation
 Fan Selector installs via a standard Windows Installer (MSI) package. Files are copied to %ProgramData%\Vixeldorf\FanSelector\ — the .NET Framework build for Revit 2022-2024, plus the .NET 8 build for Revit 2025+ in the net8 subfolder — and a .addin manifest is registered for each Revit version you select during setup, under %ProgramData%\Autodesk\Revit\Addins\{year} for 2022 through 2026, and under %ProgramFiles%\Autodesk\Revit\Addins\2027 for Revit 2027, which no longer scans ProgramData. The example fan families and catalogues go to the Sample Families folder beneath it. Administrator rights are required. Restart Revit afterwards to get the "Vixeldorf" ribbon tab.

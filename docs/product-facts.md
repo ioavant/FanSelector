@@ -18,7 +18,7 @@ each consumer styles this its own way.
 - **Name:** Fan Selector
 - **Publisher:** Vixeldorf
 - **Category:** Revit add-in — MEP / HVAC equipment selection
-- **Current version:** 2.1.0
+- **Current version:** 2.2.0
 - **Platform:** Autodesk Revit 2022 through 2027 (Windows, 64-bit)
 - **Interface language:** English
 - **Website:** https://www.vixeldorf.com
@@ -219,6 +219,22 @@ code:
   Options mapping dialog, and a placed fan with its duct stub and attenuators.
 
 ## Version history
+
+### 2.2.0
+
+- A chosen type can be given to fans already in the model: select them, pick
+  the row and press "Set selected". Type, figures and attenuators are set;
+  nothing is moved and no stub is added.
+- The duct stub no longer walks away from the fan. The fan is placed and
+  settled before the stub is grown, and a fan that still has to be corrected
+  afterwards takes its stub and closer with it instead of stretching the duct
+  between them.
+- The stub is built at the fan connector’s own diameter. Revit rounds a duct
+  grown from a connector to the project’s duct size list and fills the gap
+  with a reducer; a 355 outlet no longer comes out as a 350 stub and a 350
+  closer.
+- Updated sample axial fan: attenuators, and a catalogue of 1300 duty points
+  carrying efficiency and sound power.
 
 ### 2.1.0
 
