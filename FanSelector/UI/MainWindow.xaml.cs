@@ -67,11 +67,18 @@ namespace FanSelector.UI
         /// <summary>The mapping the chosen type belongs to, needed to write the instance air flow.</summary>
         public FamilyMapping SelectedMapping { get; private set; }
 
+        /// <summary>
+        /// True when the choice is to be applied to fans already in the model
+        /// ("Set selected") rather than placed as a new one ("Insert fan").
+        /// </summary>
+        public bool ApplyToSelection { get; private set; }
+
         /// <summary>Settings as they stand after any trip through the Options dialog.</summary>
         public FanSettings CurrentSettings { get { return _settings; } }
 
         public MainWindow(Document doc, FanSettings settings)
         {
+            Branding.BrandIcon.Apply(this);
             InitializeComponent();
 
             _doc = doc;
@@ -97,16 +104,27 @@ namespace FanSelector.UI
 
         // ── Chromeless window ─────────────────────────────────────────────────
 
-        /// <summary>
-        /// With no title bar there is nothing to drag the window by, so the
-        /// header does the job. Guarded against the double-click that would
-        /// otherwise start a drag and immediately stop.
-        /// </summary>
-        private void OnHeaderDrag(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        // Moving is left to Windows: the header lies in the WindowChrome caption
+        // (see the XAML). What a real caption also does is maximise on a double
+        // click, which for a dialog with no restore button only strands it, so
+        // that one message is swallowed.
+
+        private const int WM_NCLBUTTONDBLCLK = 0x00A3;
+        private const int HTCAPTION = 2;
+
+        protected override void OnSourceInitialized(EventArgs e)
         {
-            if (e.ClickCount != 1) return;
-            try { DragMove(); }
-            catch { /* the mouse was released before the drag began */ }
+            base.OnSourceInitialized(e);
+            var source = System.Windows.Interop.HwndSource.FromHwnd(
+                new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            if (source != null) source.AddHook(SwallowCaptionDoubleClick);
+        }
+
+        private static IntPtr SwallowCaptionDoubleClick(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam,
+                                                        ref bool handled)
+        {
+            if (msg == WM_NCLBUTTONDBLCLK && wParam.ToInt64() == HTCAPTION) handled = true;
+            return IntPtr.Zero;
         }
 
         private void OnClose(object sender, RoutedEventArgs e)
@@ -196,6 +214,7 @@ namespace FanSelector.UI
             FamilyMapping mapping = Mapping;
             ResultsGrid.ItemsSource = null;
             InsertButton.IsEnabled = false;
+            SetSelectedButton.IsEnabled = false;
 
             _familyImage = mapping == null ? null : WindowSupport.Image(FanImages.For(mapping.FamilyName));
             PreviewImage.Source = _familyImage;
@@ -326,6 +345,7 @@ namespace FanSelector.UI
             ResultsGrid.ItemsSource = result.Candidates;
             PreviewImage.Source = _familyImage;
             InsertButton.IsEnabled = false;
+            SetSelectedButton.IsEnabled = false;
 
             if (!string.IsNullOrEmpty(result.Note))
                 StatusText.Text = result.Note;
@@ -365,28 +385,40 @@ namespace FanSelector.UI
         private void OnResultSelected(object sender, SelectionChangedEventArgs e)
         {
             InsertButton.IsEnabled = ResultsGrid.SelectedItem is FanCandidate;
+            SetSelectedButton.IsEnabled = InsertButton.IsEnabled;
         }
 
         private void OnResultDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
         {
-            if (ResultsGrid.SelectedItem is FanCandidate) Accept();
+            if (ResultsGrid.SelectedItem is FanCandidate) Accept(false);
         }
 
         private void OnInsert(object sender, RoutedEventArgs e)
         {
-            Accept();
+            Accept(false);
+        }
+
+        /// <summary>
+        /// Same choice, applied to fans that are already placed. Also handled by
+        /// the command: the model selection, or a pick, has to happen with this
+        /// dialog closed.
+        /// </summary>
+        private void OnSetSelected(object sender, RoutedEventArgs e)
+        {
+            Accept(true);
         }
 
         /// <summary>
         /// Hand the choice back and close. The instance is placed by the command,
         /// not here: picking a point needs the modal dialog out of the way.
         /// </summary>
-        private void Accept()
+        private void Accept(bool applyToSelection)
         {
             var candidate = ResultsGrid.SelectedItem as FanCandidate;
             if (candidate == null) return;
             SelectedCandidate = candidate;
             SelectedMapping = Mapping;
+            ApplyToSelection = applyToSelection;
             DialogResult = true;
         }
 

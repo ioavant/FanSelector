@@ -27,9 +27,18 @@ namespace FanSelector.Core
         /// what did not — the fan itself is already placed by then, so a problem
         /// here is worth reporting but never worth rolling the fan back.
         /// </summary>
+        /// <param name="created">
+        /// What the stub put in the model, in the order it was made. The caller
+        /// needs these because the stub is CONNECTED to the fan: moving the fan
+        /// on its own does not carry a connected duct along, it stretches it, and
+        /// the closer is left standing where the fan used to be.
+        /// </param>
         public static string Build(Document doc, FamilyInstance fan, FamilyMapping mapping,
-                                   FanSettings settings, double requestedAirFlow)
+                                   FanSettings settings, double requestedAirFlow,
+                                   out List<ElementId> created)
         {
+            created = new List<ElementId>();
+
             Connector outlet = PickConnector(fan);
             if (outlet == null)
                 return "The fan was placed, but no free round duct connector was found on it, so no stub "
@@ -54,8 +63,19 @@ namespace FanSelector.Core
             string trouble;
             Duct duct = CreateDuct(doc, ductTypeId, levelId, outlet, mapping.StubLengthFt, out trouble);
             if (duct == null) return "The fan was placed, but the duct stub could not be created: " + trouble;
+            created.Add(duct.Id);
 
             doc.Regenerate();
+
+            // Revit does not grow a duct at the connector's size: it snaps the new
+            // duct to the nearest entry of the project's Duct Sizes table, and slips
+            // a reducer in between when that is not the same number. A 355 fan
+            // outlet against a list that goes 350, 400 comes out as a 350 stub
+            // behind a 6 mm reducer — which is the closer standing off the fan's
+            // face, at the wrong diameter. Put the stub back on the fan's own size
+            // before anything downstream measures it.
+            string sizeTrouble = ForceConnectorSize(doc, duct, fan, outletId, outletOrigin,
+                                                    outletDiameter, mapping.StubLengthFt);
 
             // The system follows the connector the stub grew from. Only override
             // that if the user actually asked for a particular system type.
@@ -99,10 +119,12 @@ namespace FanSelector.Core
 
             if (terminal == null)
                 return "The stub was created, but the closer could not be placed.";
+            created.Add(terminal.Id);
 
             doc.Regenerate();
 
             var notes = new List<string>();
+            if (sizeTrouble != null) notes.Add(sizeTrouble);
 
             // Said before anything else, because if the stub itself came out the
             // wrong size then nothing downstream of it can be right, and the
@@ -410,6 +432,120 @@ namespace FanSelector.Core
                 doc.Regenerate();
             }
             catch { /* nothing joined, or nothing that can be parted */ }
+        }
+
+        /// <summary>
+        /// Put the stub on the diameter of the connector it grew from, and back
+        /// onto that connector.
+        ///
+        /// Duct.Create from a connector does not honour the connector: it rounds
+        /// the new duct to the nearest size in the project (Mechanical Settings →
+        /// Duct Sizes) and, where that differs, Revit inserts a reducer between
+        /// the two. For a stub that is a centimetre long, the reducer is most of
+        /// it, and the closer ends up off the fan at the rounded diameter instead
+        /// of the fan's. A fan outlet is whatever the manufacturer made it —
+        /// 355, 315 — and is no business of the project's size list.
+        ///
+        /// So: take the reducer out, set the stub's own diameter, stand it back
+        /// on the connector and join the two. Returns null when nothing needed
+        /// doing or it was done, otherwise what went wrong.
+        /// </summary>
+        private static string ForceConnectorSize(Document doc, Duct duct, FamilyInstance fan,
+                                                 int outletId, XYZ outletOrigin,
+                                                 double outletDiameter, double lengthFt)
+        {
+            if (outletDiameter <= 0.0) return null;
+            if (lengthFt <= 0.0) lengthFt = FamilyMapping.DefaultStubLengthMm / 304.8;
+
+            Connector outlet = ConnectorById(fan, outletId);
+            if (outlet == null) return null;
+
+            double grown = DiameterOf(ConnectorById(duct, FarEndId(duct, outletOrigin)));
+            if (grown > 0.0 && Math.Abs(grown - outletDiameter) <= 1e-6) return null;
+
+            try
+            {
+                // Whatever Revit put on the fan's outlet that is not the stub
+                // itself: the reducer, if there is one.
+                var between = new List<ElementId>();
+                foreach (Connector other in outlet.AllRefs)
+                {
+                    if (other.Owner == null) continue;
+                    if (other.Owner.Id == fan.Id || other.Owner.Id == duct.Id) continue;
+                    if (!between.Contains(other.Owner.Id)) between.Add(other.Owner.Id);
+                }
+
+                // Which way the stub was grown is kept as it was decided, rather
+                // than read from the connector again: CreateDuct may have had to
+                // take the opposite direction.
+                XYZ along = null;
+                LocationCurve location = duct.Location as LocationCurve;
+                Line line = location == null ? null : location.Curve as Line;
+                if (line != null)
+                {
+                    XYZ a = line.GetEndPoint(0), b = line.GetEndPoint(1);
+                    XYZ near = a.DistanceTo(outletOrigin) <= b.DistanceTo(outletOrigin) ? a : b;
+                    XYZ far = near.IsAlmostEqualTo(a) ? b : a;
+                    if (far.DistanceTo(near) > 1e-9) along = (far - near).Normalize();
+                }
+                if (along == null) along = outlet.CoordinateSystem.BasisZ.Normalize();
+
+                Detach(doc, duct);
+                foreach (ElementId id in between)
+                {
+                    Element element = doc.GetElement(id);
+                    if (element != null) Detach(doc, element);
+                }
+                if (between.Count > 0) { doc.Delete(between); doc.Regenerate(); }
+
+                Parameter diameter = duct.get_Parameter(BuiltInParameter.RBS_CURVE_DIAMETER_PARAM);
+                if (diameter == null || diameter.IsReadOnly)
+                    return "the stub could not be set to the fan connector's size, so it kept the "
+                         + "size the project rounded it to.";
+
+                diameter.Set(outletDiameter);
+                doc.Regenerate();
+
+                // The reducer that has just gone was holding the stub off the fan
+                // by its own length, so the stub is re-laid from the connector.
+                outlet = ConnectorById(fan, outletId);
+                location = duct.Location as LocationCurve;
+                if (location != null && outlet != null)
+                {
+                    location.Curve = Line.CreateBound(outlet.Origin,
+                                                      outlet.Origin + along.Multiply(lengthFt));
+                    doc.Regenerate();
+                }
+
+                outlet = ConnectorById(fan, outletId);
+                Connector end = ConnectorById(duct, NearEndId(duct, outlet.Origin));
+                if (end != null && !end.IsConnected && !outlet.IsConnected) end.ConnectTo(outlet);
+                doc.Regenerate();
+
+                return null;
+            }
+            catch (Exception exception)
+            {
+                return "the stub could not be set to the fan connector's size ("
+                     + exception.Message + ").";
+            }
+        }
+
+        /// <summary>The stub's connector nearest a point — the end on the fan.</summary>
+        private static int NearEndId(Duct duct, XYZ point)
+        {
+            int best = -1;
+            double nearest = double.MaxValue;
+            foreach (Connector connector in Connectors(duct))
+            {
+                try
+                {
+                    double distance = connector.Origin.DistanceTo(point);
+                    if (distance < nearest) { nearest = distance; best = connector.Id; }
+                }
+                catch { /* skip a connector that will not report a position */ }
+            }
+            return best;
         }
 
         /// <summary>

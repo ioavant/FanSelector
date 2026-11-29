@@ -38,6 +38,7 @@ namespace FanSelector.UI
         /// <param name="notice">Optional line explaining why the dialog opened by itself.</param>
         public OptionsWindow(Document doc, FanSettings settings, string notice)
         {
+            Branding.BrandIcon.Apply(this);
             InitializeComponent();
 
             _doc = doc;

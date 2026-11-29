@@ -12,6 +12,14 @@
         WindowStyle="None"
         ResizeMode="CanResizeWithGrip">
 
+  <!-- The top strip, down through the header row, is the window's own caption,
+       so Windows moves the window the way it moves any other. A DragMove from a
+       mouse-down handler missed every grab WPF counted as a double click. -->
+  <WindowChrome.WindowChrome>
+    <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0"
+                  CornerRadius="0" UseAeroCaptionButtons="False" />
+  </WindowChrome.WindowChrome>
+
   <Window.Resources>
     <Style x:Key="Hint" TargetType="TextBlock">
       <Setter Property="Foreground" Value="#FF6B6B76" />
@@ -96,10 +104,9 @@
   <Border BorderBrush="#FFC8C8D2" BorderThickness="1">
     <DockPanel Margin="14">
 
-      <!-- Header. Doubles as the title bar: there is no other way to move a
-           chromeless window. -->
-      <Grid DockPanel.Dock="Top" Margin="0,0,0,10" Background="Transparent"
-            MouseLeftButtonDown="OnHeaderDrag">
+      <!-- Header. Lies inside the caption height set above, which is what makes
+           it the handle the window is moved by. -->
+      <Grid DockPanel.Dock="Top" Margin="0,0,0,10">
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="*" />
           <ColumnDefinition Width="Auto" />
@@ -111,6 +118,7 @@
         </StackPanel>
         <Button Grid.Column="1" x:Name="CloseGlyphButton" Content="✕"
                 Style="{StaticResource CloseGlyph}" Click="OnClose"
+                WindowChrome.IsHitTestVisibleInChrome="True"
                 ToolTip="Close" />
       </Grid>
 
@@ -199,35 +207,33 @@
       <!-- Results, with the commit action directly above them so choosing a row
            and placing it are the same corner of the screen. -->
       <DockPanel>
-        <Grid DockPanel.Dock="Top" Margin="0,0,0,8">
-          <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="20" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="14" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="Auto" />
-            <ColumnDefinition Width="*" />
-          </Grid.ColumnDefinitions>
-
-          <Button Grid.Column="0" x:Name="InsertButton" Content="Insert fan"
+        <!-- Wraps rather than squeezes: in a fixed row the last group was the one
+             to lose its width, and the attenuator fields vanished outright on a
+             narrower window or a larger system font. -->
+        <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+          <Button x:Name="InsertButton" Content="Insert fan" Margin="0,0,8,4"
                   Style="{StaticResource AccentButton}" Click="OnInsert" IsEnabled="False" />
 
-          <CheckBox Grid.Column="2" x:Name="StubBox" VerticalAlignment="Center"
+          <!-- Same row, applied to fans already in the model instead of a new one. -->
+          <Button x:Name="SetSelectedButton" Content="Set selected"
+                  Click="OnSetSelected" IsEnabled="False" Margin="0,0,20,4"
+                  ToolTip="Give the fans selected in the model this row's type and figures. Nothing is moved and no stub is added. With nothing selected, you are asked to pick them." />
+
+          <CheckBox x:Name="StubBox" VerticalAlignment="Center" Margin="0,0,14,4"
                     Content="With duct stub and closer"
                     ToolTip="Also grow a short duct off one connector and cap it with an air terminal carrying the air flow above." />
 
-          <TextBlock Grid.Column="4" Text="Duct system" Style="{StaticResource FieldLabel}"
-                     Margin="0,0,6,0" />
-          <ComboBox Grid.Column="5" x:Name="SystemTypeBox" Width="170" VerticalAlignment="Center"
-                    SelectionChanged="OnSystemTypeChanged"
-                    ToolTip="System the generated stub joins. Left automatic, it follows the fan connector's own system." />
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,20,4">
+            <TextBlock Text="Duct system" Style="{StaticResource FieldLabel}" />
+            <ComboBox x:Name="SystemTypeBox" Width="170" VerticalAlignment="Center"
+                      SelectionChanged="OnSystemTypeChanged"
+                      ToolTip="System the generated stub joins. Left automatic, it follows the fan connector's own system." />
+          </StackPanel>
 
           <!-- Only shown for a family that can build attenuators. Deliberately
                small: it is a narrow option, not a headline feature. -->
-          <StackPanel Grid.Column="6" x:Name="SilencerPanel" Orientation="Horizontal"
-                      VerticalAlignment="Center" HorizontalAlignment="Left"
-                      Margin="20,0,0,0" Visibility="Collapsed">
+          <StackPanel x:Name="SilencerPanel" Orientation="Horizontal"
+                      VerticalAlignment="Center" Margin="0,0,0,4" Visibility="Collapsed">
             <TextBlock Text="Silencer Length xD" Style="{StaticResource FieldLabel}" />
             <TextBlock Text="in" Style="{StaticResource FieldLabel}" />
             <ComboBox x:Name="SilencerInBox" Width="46" VerticalAlignment="Center"
@@ -244,7 +250,7 @@
               <ComboBoxItem Content="2" />
             </ComboBox>
           </StackPanel>
-        </Grid>
+        </WrapPanel>
 
         <Grid>
           <Grid.ColumnDefinitions>

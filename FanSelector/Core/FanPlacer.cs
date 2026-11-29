@@ -5,6 +5,7 @@ using System.Linq;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Structure;
 using Autodesk.Revit.UI;
+using Autodesk.Revit.UI.Selection;
 
 namespace FanSelector.Core
 {
@@ -100,33 +101,51 @@ namespace FanSelector.Core
                     FamilyInstance instance = doc.Create.NewFamilyInstance(
                         target, symbol, level, StructuralType.NonStructural);
 
+                    // Regenerate before asking where it went. Straight out of
+                    // NewFamilyInstance the instance still reports the point it was
+                    // asked for; the family's own placement only shows once it has
+                    // been built, and a reading taken before that moves a fan that
+                    // was never off.
+                    doc.Regenerate();
+
                     // Where it actually landed is measured, not assumed. How
                     // NewFamilyInstance treats the point depends on how the
                     // family was authored - a work-plane-based family, or one
                     // with its own elevation parameter, can come out well above
                     // the point that was clicked, which is no use to anyone.
-                    string placeNote = PinTo(doc, instance, target, "placing it");
+                    string placeNote = PinTo(doc, instance, target, "placing it", null);
 
-                    string writeNote = WriteFigures(instance, mapping, candidate);
+                    string writeNote = WriteFigures(instance, mapping, candidate, "The fan was placed.");
 
                     // Before the stub: attenuators lengthen the fan, and a stub
                     // grown first would be left hanging where the connector used
                     // to be. Regenerate so the connectors are where they now are.
                     string silencerNote = Silencers.Apply(instance, silencerIn, silencerOut);
-                    if (silencerIn.HasValue || silencerOut.HasValue) doc.Regenerate();
+                    doc.Regenerate();
 
-                    string stubNote = addStub
-                        ? DuctStub.Build(doc, instance, mapping, settings, requestedAirFlow)
-                        : null;
+                    // Pinned again HERE, while the fan is still on its own. This is
+                    // the regeneration at which a family that applies its own
+                    // placement does it, and it is the last moment the fan can be
+                    // moved by itself: everything after this hangs something off it.
+                    placeNote = Join(placeNote, PinTo(doc, instance, target, "its figures were written", null));
 
-                    // And once more at the end, after a regeneration. Two things
-                    // can still have moved it: a family that applies its own
-                    // elevation when it regenerates, and the stub, which
-                    // connects a duct to the fan — transforming anything in a
-                    // connected network moves the whole network with it.
+                    List<ElementId> stubParts = null;
+                    string stubNote = null;
+                    if (addStub)
+                        stubNote = DuctStub.Build(doc, instance, mapping, settings, requestedAirFlow,
+                                                  out stubParts);
+
+                    // And once more at the end, after a regeneration — but now the
+                    // stub goes WITH the fan. Revit does not carry a connected duct
+                    // along when one end of it moves: it STRETCHES the duct and
+                    // leaves the far end where it was. A fan corrected on its own
+                    // after the stub was grown therefore walks away from its own
+                    // closer, which stays behind at the old position with a duct of
+                    // that whole distance between them.
                     doc.Regenerate();
                     placeNote = Join(placeNote, PinTo(doc, instance, target,
-                                                      addStub ? "growing the stub" : "regenerating"));
+                                                      addStub ? "growing the stub" : "regenerating",
+                                                      stubParts));
 
                     transaction.Commit();
                     return new PlacementResult
@@ -144,13 +163,156 @@ namespace FanSelector.Core
         }
 
         /// <summary>
+        /// Give fans already in the model the chosen type and figures, instead of
+        /// placing a new one. Takes the fans selected in Revit; with none of this
+        /// family selected, asks for them to be picked.
+        ///
+        /// Only fans of the mapped family are touched. Swapping a fan into a
+        /// different family is a modelling decision, not a selection one, and its
+        /// connectors may not line up with the ducts already on it.
+        ///
+        /// No stub here: these fans are normally connected already.
+        /// </summary>
+        public static PlacementResult ApplyToSelection(UIDocument uidoc, FanCandidate candidate,
+                                                       FamilyMapping mapping,
+                                                       int? silencerIn, int? silencerOut)
+        {
+            if (uidoc == null || candidate == null || mapping == null)
+                return PlacementResult.Fail("Nothing to apply.");
+
+            Document doc = uidoc.Document;
+            var filter = new FamilyFilter(mapping.FamilyName);
+
+            ICollection<ElementId> selected = uidoc.Selection.GetElementIds();
+            List<FamilyInstance> fans = selected
+                .Select(id => doc.GetElement(id))
+                .Where(filter.AllowElement)
+                .Cast<FamilyInstance>()
+                .ToList();
+            int ignored = selected.Count - fans.Count;
+
+            if (fans.Count == 0)
+            {
+                ignored = 0;
+                try
+                {
+                    fans = uidoc.Selection.PickObjects(ObjectType.Element, filter,
+                            "Pick the \"" + mapping.FamilyName + "\" fans to set to " + candidate.Designation
+                            + ", then click Finish")
+                        .Select(r => doc.GetElement(r))
+                        .Cast<FamilyInstance>()
+                        .ToList();
+                }
+                catch (Autodesk.Revit.Exceptions.OperationCanceledException)
+                {
+                    return PlacementResult.Cancel();
+                }
+                if (fans.Count == 0) return PlacementResult.Cancel();
+            }
+
+            using (Transaction transaction = new Transaction(doc, "Set fan type"))
+            {
+                transaction.Start();
+                try
+                {
+                    string problem;
+                    string typeNote;
+                    FamilySymbol symbol = Resolve(doc, candidate, mapping, out typeNote, out problem);
+                    if (symbol == null)
+                    {
+                        transaction.RollBack();
+                        return PlacementResult.Fail(problem);
+                    }
+
+                    if (!symbol.IsActive)
+                    {
+                        symbol.Activate();
+                        doc.Regenerate();
+                    }
+
+                    // Where each fan stands now. A type change is not supposed to
+                    // move anything, but the same families that fight their
+                    // placement can shift when their size changes.
+                    var anchors = new Dictionary<ElementId, XYZ>();
+                    foreach (FamilyInstance fan in fans)
+                    {
+                        LocationPoint location = fan.Location as LocationPoint;
+                        if (location != null && location.Point != null) anchors[fan.Id] = location.Point;
+                    }
+
+                    // Notes are usually the same for every fan; each is said once.
+                    var notes = new List<string>();
+                    foreach (FamilyInstance fan in fans)
+                    {
+                        if (fan.Symbol == null || fan.Symbol.Id != symbol.Id) fan.ChangeTypeId(symbol.Id);
+                        notes.Add(WriteFigures(fan, mapping, candidate, "The type was set."));
+                        notes.Add(Silencers.Apply(fan, silencerIn, silencerOut));
+                    }
+
+                    doc.Regenerate();
+                    foreach (FamilyInstance fan in fans)
+                    {
+                        XYZ anchor;
+                        if (anchors.TryGetValue(fan.Id, out anchor))
+                            notes.Add(PinTo(doc, fan, anchor, "changing its type", null));
+                    }
+
+                    transaction.Commit();
+
+                    // A plain confirmation first: unlike a placement, the change
+                    // may not be visible at all in the current view.
+                    string message = fans.Count + (fans.Count == 1 ? " fan" : " fans") + " set to "
+                                   + candidate.Designation + " (type \"" + symbol.Name + "\").";
+                    message = Join(message, typeNote);
+                    foreach (string note in notes.Where(n => !string.IsNullOrEmpty(n)).Distinct())
+                        message = Join(message, note);
+                    if (ignored > 0)
+                        message = Join(message, ignored + " other selected element" + (ignored == 1 ? "" : "s")
+                                                + " not of \"" + mapping.FamilyName + "\" "
+                                                + (ignored == 1 ? "was" : "were") + " left untouched.");
+
+                    return new PlacementResult { Placed = true, Message = message };
+                }
+                catch (Exception exception)
+                {
+                    transaction.RollBack();
+                    return PlacementResult.Fail("The selected fans could not be changed: " + exception.Message);
+                }
+            }
+        }
+
+        /// <summary>Lets through placed instances of one family, and nothing else.</summary>
+        private class FamilyFilter : ISelectionFilter
+        {
+            private readonly string _familyName;
+
+            public FamilyFilter(string familyName) { _familyName = familyName; }
+
+            public bool AllowElement(Element element)
+            {
+                var instance = element as FamilyInstance;
+                return instance != null && instance.Symbol != null && instance.Symbol.Family != null
+                    && string.Equals(instance.Symbol.Family.Name, _familyName, StringComparison.OrdinalIgnoreCase);
+            }
+
+            public bool AllowReference(Reference reference, XYZ position) { return false; }
+        }
+
+        /// <summary>
         /// Move the fan to the point the user clicked, if it is not already
         /// there. Returns a note when the correction was big enough to be worth
         /// mentioning, so a family that fights its placement is visible rather
         /// than quietly compensated for every time.
         /// </summary>
         /// <param name="after">What had just happened, for that note.</param>
-        private static string PinTo(Document doc, FamilyInstance instance, XYZ target, string after)
+        /// <param name="carry">
+        /// Elements that must move with it, or null. Anything JOINED to the fan
+        /// belongs here: Revit treats a move of one end of a connected duct as a
+        /// stretch, so moving the fan alone pulls the duct out instead of taking
+        /// it along, and whatever hangs off its far end never moves at all.
+        /// </param>
+        private static string PinTo(Document doc, FamilyInstance instance, XYZ target, string after,
+                                    ICollection<ElementId> carry)
         {
             // Feet. Below this nothing is wrong: it is the rounding of a
             // transform, not a displacement.
@@ -166,7 +328,17 @@ namespace FanSelector.Core
 
             try
             {
-                ElementTransformUtils.MoveElement(doc, instance.Id, delta);
+                var moving = new List<ElementId>();
+                moving.Add(instance.Id);
+                if (carry != null)
+                    foreach (ElementId id in carry)
+                        if (id != null && id != ElementId.InvalidElementId
+                            && !moving.Contains(id) && doc.GetElement(id) != null)
+                            moving.Add(id);
+
+                // One transform over the whole set: every joint inside it is kept,
+                // because nothing inside it moves relative to anything else.
+                ElementTransformUtils.MoveElements(doc, moving, delta);
             }
             catch (Exception exception)
             {
@@ -355,7 +527,7 @@ namespace FanSelector.Core
         /// Both sides are in internal units, so nothing is converted here.
         /// </summary>
         private static string WriteFigures(FamilyInstance instance, FamilyMapping mapping,
-                                           FanCandidate candidate)
+                                           FanCandidate candidate, string lead)
         {
             if (instance == null || mapping == null) return null;
 
@@ -415,7 +587,7 @@ namespace FanSelector.Core
 
             if (problems.Count == 0) return null;
 
-            return "The fan was placed. About the figures written onto it:\n\n  • "
+            return lead + " About the figures written onto it:\n\n  • "
                  + string.Join("\n  • ", problems.ToArray())
                  + "\n\nThe \"write to\" column in Options for this family is where these are set.";
         }

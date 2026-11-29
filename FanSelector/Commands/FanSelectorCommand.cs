@@ -8,7 +8,7 @@ namespace FanSelector.Commands
 {
     /// <summary>
     /// Search the chosen fan family for a type that delivers the requested duty,
-    /// then place it.
+    /// then place it — or give that type to fans already in the model.
     /// </summary>
     [Transaction(TransactionMode.Manual)]
     [Regeneration(RegenerationOption.Manual)]
@@ -42,15 +42,22 @@ namespace FanSelector.Commands
 
             if (window.ShowDialog() != true) return Result.Cancelled;
 
-            PlacementResult placement = FanPlacer.Place(
-                uidoc,
-                window.SelectedCandidate,
-                window.SelectedMapping,
-                window.CurrentSettings,
-                window.RequestedAirFlow,
-                window.StubRequested,
-                window.SilencerIn,
-                window.SilencerOut);
+            PlacementResult placement = window.ApplyToSelection
+                ? FanPlacer.ApplyToSelection(
+                    uidoc,
+                    window.SelectedCandidate,
+                    window.SelectedMapping,
+                    window.SilencerIn,
+                    window.SilencerOut)
+                : FanPlacer.Place(
+                    uidoc,
+                    window.SelectedCandidate,
+                    window.SelectedMapping,
+                    window.CurrentSettings,
+                    window.RequestedAirFlow,
+                    window.StubRequested,
+                    window.SilencerIn,
+                    window.SilencerOut);
 
             if (placement.Cancelled) return Result.Cancelled;
 
