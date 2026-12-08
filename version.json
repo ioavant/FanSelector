@@ -1,5 +1,5 @@
 {
-  "version": "2.2.0",
-  "downloadUrl": "https://github.com/ioavant/FanSelector/releases/download/v2.2.0/FanSelectorSetup.msi",
-  "releaseNotes": "Set the type on fans already in the model, and a duct stub that stays on the fan"
+  "version": "2.2.1",
+  "downloadUrl": "https://github.com/ioavant/FanSelector/releases/download/v2.2.1/FanSelectorSetup.msi",
+  "releaseNotes": "A build fix: 2.2.0 could not open its window on Revit 2022-2024"
 }

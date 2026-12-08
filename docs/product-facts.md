@@ -18,7 +18,7 @@ each consumer styles this its own way.
 - **Name:** Fan Selector
 - **Publisher:** Vixeldorf
 - **Category:** Revit add-in — MEP / HVAC equipment selection
-- **Current version:** 2.2.0
+- **Current version:** 2.2.1
 - **Platform:** Autodesk Revit 2022 through 2027 (Windows, 64-bit)
 - **Interface language:** English
 - **Website:** https://www.vixeldorf.com
@@ -219,6 +219,13 @@ code:
   Options mapping dialog, and a placed fan with its duct stub and attenuators.
 
 ## Version history
+
+### 2.2.1
+
+- A build fix, no change in behaviour. The .NET Framework build of 2.2.0 —
+  the one Revit 2022, 2023 and 2024 load — carried compiled XAML that asked
+  for an assembly name no shipped file has, so neither window would open.
+  The .NET 8 build for Revit 2025 and later was not affected.
 
 ### 2.2.0
 

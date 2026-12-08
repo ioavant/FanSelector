@@ -36,12 +36,21 @@
     <!-- Brand-scoped so both brands can be built back to back without
          clobbering. net48 keeps the path the branding engine expects; net8 goes
          one level down so the two same-named DLLs never overwrite each other.
-         Separate obj folders stop the two inner builds racing. -->
+         Separate obj folders stop the two inner builds racing.
+
+         The ASSEMBLY NAME is part of the obj path, not only the brand. XAML
+         compiles into code that names its own assembly, as in
+         "/FanSelector;component/ui/mainwindow.xaml", and that generated code is
+         rebuilt when the .xaml changes - not when the assembly is renamed. A
+         build run with -p:AssemblyName=something-else sharing this folder
+         therefore leaves code behind that the next branded build quietly reuses,
+         and ships a DLL asking WPF for an assembly nobody installs. 2.2.0 went
+         out exactly like that. -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <OutputPath>bin\$(Configuration)\$(Brand)\</OutputPath>
     <OutputPath Condition=" '$(TargetFramework)' == 'net8.0-windows' ">bin\$(Configuration)\$(Brand)\net8\</OutputPath>
-    <IntermediateOutputPath Condition=" '$(TargetFramework)' == 'net48' ">obj\$(Configuration)\$(Brand)\net48\</IntermediateOutputPath>
-    <IntermediateOutputPath Condition=" '$(TargetFramework)' == 'net8.0-windows' ">obj\$(Configuration)\$(Brand)\net8\</IntermediateOutputPath>
+    <IntermediateOutputPath Condition=" '$(TargetFramework)' == 'net48' ">obj\$(Configuration)\$(Brand)\$(AssemblyName)\net48\</IntermediateOutputPath>
+    <IntermediateOutputPath Condition=" '$(TargetFramework)' == 'net8.0-windows' ">obj\$(Configuration)\$(Brand)\$(AssemblyName)\net8\</IntermediateOutputPath>
 
     <!-- Assembly attributes come from the generated BrandInfo.cs / VersionInfo.cs;
          letting the SDK emit its own set as well is a duplicate-attribute error. -->
